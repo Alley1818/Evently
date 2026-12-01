@@ -6,6 +6,8 @@ from services.delivery_service import dispatch_event
 from db import get_db
 from repository import Repository
 from schemas import EventCreate, EventResponse, EndpointResponse, DeliveryResponse, DeliveryDetailResponse
+from services.event_service import publish_event
+
 
 app = FastAPI()
 
@@ -25,12 +27,12 @@ def create_event(
     event: EventCreate,
     db: Session = Depends(get_db)
 ):
-    new_event = Repository.save_event(
+    new_event = publish_event(
+        db=db,
         event_type=event.event_type,
-        data=event.data,
-        db=db
+        data=event.data
     )
-    dispatch_event(db, new_event)
+
     return new_event
 
 

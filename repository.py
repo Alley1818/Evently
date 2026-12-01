@@ -41,9 +41,10 @@ class Repository:
 
     @staticmethod
     def get_related_endpoints(db: Session):
-        endpoints = select(Endpoint).where(Endpoint)
+        endpoints = select(Endpoint)
         result = db.scalars(endpoints).all()
         return result
+
 
     @staticmethod
     def get_endpoint_by_id(db: Session, endpoint_id:int):
@@ -77,7 +78,7 @@ class Repository:
     def get_pending_delivery(db: Session):
         statement = (
             select(Delivery)
-            .where(Delivery.status == DeliveryStatus.PENDING)
+            .where(Delivery.status == DeliveryStatus.pending)
             .order_by(Delivery.created_at.asc(), Delivery.id.asc())
             .limit(1)
         )

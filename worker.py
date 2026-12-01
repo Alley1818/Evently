@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-
+import time
 from db import SessionLocal
 from repository import Repository
 from services.delivery_service import process_delivery
@@ -30,6 +30,14 @@ def send_pending_deliveries(db: Session):
     )
 
 
+def run_worker():
+    while True:
+        with SessionLocal() as db:
+            result = send_pending_deliveries(db=db)
+
+        if result is None:
+            time.sleep(1)
+
+
 if __name__ == "__main__":
-    with SessionLocal() as db:
-        send_pending_deliveries(db=db)
+    run_worker()
