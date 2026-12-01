@@ -68,12 +68,11 @@ def create_deliveries(db: Session, event: Event):
         db.add(delivery)
         deliveries.append(delivery)
 
-    db.commit()
-
     return deliveries
 
 def dispatch_event(db: Session, event: Event):
     deliveries = create_deliveries(db, event)
+    db.commit()
     for delivery in deliveries:
         endpoint = db.get(Endpoint, delivery.endpoint_id)
         process_delivery(
@@ -82,3 +81,4 @@ def dispatch_event(db: Session, event: Event):
             event=event,
             endpoint=endpoint
         )
+        

@@ -1,7 +1,8 @@
 from fastapi import HTTPException
+from fastapi.params import Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from models import Endpoint, Event, Delivery
+from models import Endpoint, Event, Delivery, DeliveryStatus
 
 
 class Repository:
@@ -26,7 +27,7 @@ class Repository:
         )
 
         db.add(new_event)
-        db.commit()
+        db.flush()
         db.refresh(new_event)
         return new_event
 
@@ -44,6 +45,12 @@ class Repository:
         result = db.scalars(endpoints).all()
         return result
 
+    @staticmethod
+    def get_endpoint_by_id(db: Session, endpoint_id:int):
+        endpoint = select(Endpoint).where(Endpoint.id == endpoint_id)
+        result = db.scalars(endpoint).one_or_none()
+        return result
+
 
     @staticmethod
     def get_event_by_id(db: Session, event_id: int):
@@ -58,8 +65,21 @@ class Repository:
         result = db.scalars(deliveries).all()
         return result
 
+
     @staticmethod
     def get_delivery_by_id(db: Session, delivery_id: int):
         delivery = select(Delivery).where(Delivery.id == delivery_id)
         result = db.scalars(delivery).one_or_none()
         return result
+
+
+    @staticmethod
+    def get_pending_delivery(db: Session):
+        statement = (
+            select(Delivery)
+            .where(Delivery.status == DeliveryStatus.PENDING)
+            .order_by(Delivery.created_at.asc(), Delivery.id.asc())
+            .limit(1)
+        )
+
+        return db.scalars(statement).one_or_none()
