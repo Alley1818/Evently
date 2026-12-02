@@ -1,5 +1,4 @@
-from fastapi import HTTPException
-from fastapi.params import Depends
+from sqlalchemy import func
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from models import Endpoint, Event, Delivery, DeliveryStatus
@@ -78,8 +77,10 @@ class Repository:
     def get_pending_delivery(db: Session):
         statement = (
             select(Delivery)
-            .where(Delivery.status == DeliveryStatus.pending)
-            .order_by(Delivery.created_at.asc(), Delivery.id.asc())
+            .where(Delivery.status == DeliveryStatus.pending or
+                   Delivery.status == DeliveryStatus.retry,
+                   Delivery.next_attempt_at < func.now())
+            .order_by(Delivery.next_attempt_at.asc(), Delivery.id.asc())
             .limit(1)
         )
 
