@@ -2,7 +2,6 @@ from typing import List
 
 from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from services.delivery_service import dispatch_event
 from db import get_db
 from repository import Repository
 from schemas import EventCreate, EventResponse, EndpointResponse, DeliveryResponse, DeliveryDetailResponse

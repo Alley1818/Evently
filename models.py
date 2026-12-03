@@ -1,7 +1,12 @@
 from datetime import datetime
 from typing import Any
 from enum import Enum
-from sqlalchemy import String, Text, DateTime, func, JSON, ForeignKey, Enum as SQLEnum, Integer, UniqueConstraint
+import sqlalchemy
+from sqlalchemy import (
+    String, Text, DateTime, func, JSON, ForeignKey,
+    Enum as SQLEnum, Integer, UniqueConstraint,
+    Boolean
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -15,6 +20,16 @@ class Endpoint(Base):
     url: Mapped[str] = mapped_column(String(2048))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=sqlalchemy.sql.expression.false(),
+        nullable=False
+    )
+    subscriptions: Mapped[list["Subscription"]] = relationship(
+        back_populates="endpoint",
+        cascade="all, delete-orphan",
     )
 
 class Event(Base):
@@ -96,4 +111,28 @@ class DeliveryAttempt(Base):
 
     delivery: Mapped["Delivery"] = relationship(
         back_populates="attempts"
+    )
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        UniqueConstraint(
+            "event_type",
+            "endpoint_id",
+            name="uq_event_type_endpoint_id"
+        ),
+    )
+    id:Mapped[int] = mapped_column(primary_key=True)
+    endpoint_id: Mapped[int] = mapped_column(
+        ForeignKey("endpoints.id",
+                   ondelete="CASCADE"),
+        index=True,
+    )
+    event_type:Mapped[str] = mapped_column(String(240))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    endpoint: Mapped["Endpoint"] = relationship(
+        back_populates="subscriptions"
     )
