@@ -1,5 +1,6 @@
 import { Braces, CircleAlert, CodeXml, LoaderCircle, Send, Terminal } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { useCreateEvent } from '@/api/queries'
 import { usePreferences } from '@/app/preferences'
@@ -65,6 +66,10 @@ function PlaygroundWorkspace({ mode }: { mode: 'demo' | 'live' }) {
   const headers = Object.entries(response?.headers ?? {})
   const responseBody = response?.body ?? ''
   const busy = createEvent.isPending
+  const live = mode === 'live'
+  const submitLabel = live
+    ? { idle: 'Publish event', busy: 'Publishing…' }
+    : { idle: 'Send event', busy: 'Sending…' }
 
   function loadTemplate(name: string) {
     const next = eventTemplates[name]
@@ -175,11 +180,11 @@ function PlaygroundWorkspace({ mode }: { mode: 'demo' | 'live' }) {
           <div className="playground-footer">
             <p className="playground-notice" id="playground-notice">
               <CircleAlert size={16} aria-hidden="true" />
-              {mode === 'live' ? 'This event is sent to every registered endpoint.' : 'Demo sends are simulated locally.'}
+              {live ? 'Publishing queues a delivery to each registered endpoint.' : 'Demo sends are simulated locally.'}
             </p>
             <Button type="submit" disabled={busy} aria-describedby="playground-notice">
               {busy ? <LoaderCircle className="playground-spinner" size={15} aria-hidden="true" /> : <Send size={15} aria-hidden="true" />}
-              {busy ? 'Sending…' : 'Send event'}
+              {busy ? submitLabel.busy : submitLabel.idle}
             </Button>
           </div>
         </form>
@@ -213,13 +218,21 @@ function PlaygroundWorkspace({ mode }: { mode: 'demo' | 'live' }) {
               <div className="playground-response-empty">
                 <Terminal size={22} aria-hidden="true" />
                 <p>No response yet</p>
-                <span>Send an event to see its response here.</span>
+                <span>{live ? 'Publish an event to see its response here.' : 'Send an event to see its response here.'}</span>
               </div>
             )}
           </div>
         ) : (
           <div className="playground-response-content">
             {responseError && <p className="playground-response-error" role="alert">{responseError.message}</p>}
+            {live && createEvent.data && (
+              <div className="playground-response-toolbar">
+                <p className="playground-notice" role="status">Event published. Deliveries are processed in the background.</p>
+                <Button asChild variant="secondary" size="sm">
+                  <Link to={`/events/${createEvent.data.data.id}`}>View event</Link>
+                </Button>
+              </div>
+            )}
             <div className="playground-response-toolbar">
               <div className="playground-response-buttons" role="group" aria-label="Response view">
                 <Button variant="ghost" size="sm" type="button" aria-pressed={responseTab === 'body'} onClick={() => setResponseTab('body')}>Body</Button>

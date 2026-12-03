@@ -65,6 +65,16 @@
 .overview-metric dd[data-tone="error"] { color: var(--error); }
 .overview-metric dd[data-tone="pending"] { color: var(--pending); }
 
+.overview-metric small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.3;
+}
+
 .overview-panel {
   min-width: 0;
 }
@@ -268,6 +278,7 @@
 .overview-health-bar span[data-tone="success"] { background: var(--success); }
 .overview-health-bar span[data-tone="error"] { background: var(--error); }
 .overview-health-bar span[data-tone="pending"] { background: var(--pending); }
+.overview-health-bar span[data-tone="retry"] { background: var(--retry); }
 
 .overview-panel-empty {
   margin: 0;

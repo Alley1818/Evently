@@ -36,10 +36,15 @@ export function PageHeader({ title, description, actions }: {
   );
 }
 
-const statusLabels = { pending: 'Pending', success: 'Success', failed: 'Failed' };
+export const deliveryStatusLabels: Record<DeliveryStatus, string> = {
+  pending: 'Pending',
+  retry: 'Retrying',
+  success: 'Success',
+  failed: 'Failed',
+};
 
 export function StatusBadge({ status }: { status: DeliveryStatus }) {
-  return <span className={`status-badge status-${status}`}><span aria-hidden="true" />{statusLabels[status]}</span>;
+  return <span className={`status-badge status-${status}`}><span aria-hidden="true" />{deliveryStatusLabels[status]}</span>;
 }
 
 export function CopyButton({ value, label = 'Copy', className }: {

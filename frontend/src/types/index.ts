@@ -21,7 +21,7 @@ export interface EndpointRecord extends EndpointInput {
   created_at: string;
 }
 
-export type DeliveryStatus = 'pending' | 'success' | 'failed';
+export type DeliveryStatus = 'pending' | 'success' | 'failed' | 'retry';
 
 export interface DeliveryRecord {
   id: number;
@@ -32,13 +32,20 @@ export interface DeliveryRecord {
   updated_at: string;
 }
 
-export interface DeliveryAttempt {
-  id: number;
-  delivery_id: number;
+export interface DeliveryAttemptResult {
   attempt_number: number;
   response_status: number | null;
-  response_body: string | null;
   error_message: string | null;
+}
+
+export interface DeliveryDetails extends DeliveryRecord {
+  attempts: DeliveryAttemptResult[];
+}
+
+export interface DeliveryAttempt extends DeliveryAttemptResult {
+  id: number;
+  delivery_id: number;
+  response_body: string | null;
   created_at: string;
 }
 

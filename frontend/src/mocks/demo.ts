@@ -64,9 +64,9 @@ function createSeed(): DemoData {
       const created = Math.min(now - 10_000, time + ((index * 19 + endpoint.id * 23) % 120) * 1000);
       const selector = (index * 53 + endpoint.id * 29 + Math.floor(index / 3) * 11) % 137;
       const failing = selector < (endpoint.id === 4 ? 23 : 8);
+      const retrying = index === times.length - 1 && endpoint.id === 4;
       const pending = now - time < 18 * minute && selector % 7 === 0;
-      const recovered = !failing && selector % 29 === 0;
-      const status = pending ? 'pending' : failing ? 'failed' : 'success';
+      const status = retrying ? 'retry' : pending ? 'pending' : failing ? 'failed' : 'success';
       const responseAt = Math.min(now, created + 2400);
       const delivery: DeliveryRecord = {
         id,
@@ -74,13 +74,14 @@ function createSeed(): DemoData {
         endpoint_id: endpoint.id,
         status,
         created_at: iso(created),
-        updated_at: iso(pending ? created : responseAt),
+        updated_at: iso(status === 'pending' ? created : responseAt),
       };
       demo.deliveries.push(delivery);
-      if (pending) return;
+      if (status === 'pending') return;
 
-      const networkFailure = failing && selector % 3 === 0;
-      const count = recovered ? 2 : failing && selector % 2 === 0 ? 3 : 1;
+      const recovered = status === 'success' && selector % 29 === 0;
+      const networkFailure = status === 'failed' && selector % 3 === 0;
+      const count = recovered ? 2 : status === 'failed' && selector % 2 === 0 ? 3 : 1;
       for (let attempt = 1; attempt <= count; attempt++) {
         const success = status === 'success' && attempt === count;
         const code = success ? (selector % 11 === 0 ? 204 : 200) : networkFailure ? null : (selector % 2 ? 503 : 502);

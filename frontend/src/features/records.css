@@ -216,6 +216,7 @@
 .records-outcome--success { color: var(--success); }
 .records-outcome--failed { color: var(--error); }
 .records-outcome--pending { color: var(--pending); }
+.records-outcome--retry { color: var(--retry); }
 
 .records-detail-fields {
   display: grid;
@@ -398,7 +399,7 @@
 .records-attempt--success .records-attempt-marker { color: var(--success); }
 .records-attempt--failed .records-attempt-marker { color: var(--error); }
 
-.records-attempt-card > summary {
+.records-attempt-card > summary, .records-attempt-overview {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -406,15 +407,14 @@
   min-height: 41px;
   padding: 7px 11px;
   border-radius: 7px;
-  list-style: none;
-  cursor: pointer;
   font-size: 0.8125rem;
 }
 
+.records-attempt-card > summary { list-style: none; cursor: pointer; }
 .records-attempt-card > summary::-webkit-details-marker { display: none; }
 .records-attempt-card > summary:hover { background: var(--surface-raised); }
 .records-attempt-title { font-weight: 600; }
-.records-attempt-card summary code { font-family: var(--mono); }
+.records-attempt-card code { font-family: var(--mono); }
 .records-attempt-chevron { margin-left: auto; color: var(--muted); }
 .records-attempt-card[open] .records-attempt-chevron { transform: rotate(180deg); }
 

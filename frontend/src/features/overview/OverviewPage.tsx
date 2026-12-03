@@ -16,7 +16,7 @@ import { useDemoData, useLiveDeliveries } from '@/api/queries'
 import { usePreferences } from '@/app/preferences'
 import { Button, PageHeader, Panel, Select, StatePanel, StatusBadge, TableSkeleton } from '@/components/shared/ui'
 import { formatId, latestAttempt } from '@/lib/format'
-import type { DeliveryRecord, DemoData } from '@/types'
+import type { DeliveryRecord, DeliveryStatus, DemoData } from '@/types'
 import './overview.css'
 
 const hour = 60 * 60 * 1000
@@ -31,13 +31,16 @@ const periods = {
 
 type Period = keyof typeof periods
 type ActivityBucket = { timestamp: number; success: number; failed: number }
+type DeliveryCounts = Record<DeliveryStatus, number>
+
+const emptyCounts: DeliveryCounts = { pending: 0, retry: 0, success: 0, failed: 0 }
 
 const metrics = [
   { key: 'events', label: 'Total events', icon: RadioTower, tone: 'neutral' },
   { key: 'deliveries', label: 'Total deliveries', icon: Send, tone: 'neutral' },
   { key: 'successRate', label: 'Delivery success rate', icon: CircleCheck, tone: 'success' },
   { key: 'failed', label: 'Failed deliveries', icon: CircleX, tone: 'error' },
-  { key: 'pending', label: 'Pending deliveries', icon: Clock3, tone: 'pending' },
+  { key: 'inProgress', label: 'In-progress deliveries', icon: Clock3, tone: 'pending' },
   { key: 'endpoints', label: 'Registered endpoints', icon: Webhook, tone: 'neutral' },
 ] as const
 
@@ -57,18 +60,18 @@ function summarize(data: DemoData, period: Period, now: number) {
     const timestamp = Date.parse(item.created_at)
     return timestamp >= start && timestamp <= now
   })
-  const completed = { success: 0, failed: 0 }
-  const byEndpoint = new Map<number, { success: number; failed: number; pending: number }>()
+  const counts = { ...emptyCounts }
+  const byEndpoint = new Map<number, DeliveryCounts>()
 
-  for (const item of deliveries) {
-    const counts = byEndpoint.get(item.endpoint_id) ?? { success: 0, failed: 0, pending: 0 }
-    counts[item.status] += 1
-    byEndpoint.set(item.endpoint_id, counts)
+  for (const { endpoint_id, status, created_at } of deliveries) {
+    counts[status] += 1
+    const endpointCounts = byEndpoint.get(endpoint_id) ?? { ...emptyCounts }
+    endpointCounts[status] += 1
+    byEndpoint.set(endpoint_id, endpointCounts)
 
-    if (item.status !== 'pending') {
-      completed[item.status] += 1
-      const index = Math.min(buckets - 1, Math.floor((Date.parse(item.created_at) - start) / bucketWidth))
-      activity[index][item.status] += 1
+    if (status === 'success' || status === 'failed') {
+      const index = Math.min(buckets - 1, Math.floor((Date.parse(created_at) - start) / bucketWidth))
+      activity[index][status] += 1
     }
   }
 
@@ -76,7 +79,7 @@ function summarize(data: DemoData, period: Period, now: number) {
     const timestamp = Date.parse(item.created_at)
     return timestamp >= start && timestamp <= now
   }).length
-  const terminal = completed.success + completed.failed
+  const terminal = counts.success + counts.failed
 
   return {
     activity,
@@ -85,9 +88,10 @@ function summarize(data: DemoData, period: Period, now: number) {
     totals: {
       events: numberFormat.format(events),
       deliveries: numberFormat.format(deliveries.length),
-      successRate: terminal ? percentFormat.format(completed.success / terminal) : '—',
-      failed: numberFormat.format(completed.failed),
-      pending: numberFormat.format(deliveries.length - terminal),
+      successRate: terminal ? percentFormat.format(counts.success / terminal) : '—',
+      failed: numberFormat.format(counts.failed),
+      inProgress: numberFormat.format(counts.pending + counts.retry),
+      inProgressBreakdown: `${numberFormat.format(counts.pending)} pending · ${numberFormat.format(counts.retry)} retrying`,
       endpoints: numberFormat.format(data.endpoints.length),
     },
   }
@@ -101,6 +105,7 @@ function MetricGrid({ totals, loading = false }: { totals?: ReturnType<typeof su
           <dt><Icon size={15} aria-hidden="true" />{label}</dt>
           <dd data-tone={totals?.[key] === '—' || !totals ? 'neutral' : tone}>
             {loading ? <span className="overview-skeleton overview-skeleton-value" /> : totals?.[key] ?? '—'}
+            {key === 'inProgress' && totals && <small>{totals.inProgressBreakdown}</small>}
           </dd>
         </Panel>
       ))}
@@ -236,10 +241,11 @@ function EndpointHealth({ data, counts }: { data: DemoData; counts: ReturnType<t
       {endpoints.length ? (
         <ul className="overview-health-list">
           {endpoints.map((endpoint) => {
-            const { success, failed, pending } = counts.get(endpoint.id) ?? { success: 0, failed: 0, pending: 0 }
+            const { success, failed, pending, retry } = counts.get(endpoint.id) ?? emptyCounts
             const terminal = success + failed
-            const health = terminal ? percentFormat.format(success / terminal) + ' successful' : pending ? `${pending} pending` : 'No activity'
-            const breakdown = `${success} successful, ${failed} failed, ${pending} pending deliveries`
+            const inProgress = pending + retry
+            const health = terminal ? `${percentFormat.format(success / terminal)} successful` : inProgress ? `${inProgress} in progress` : 'No activity'
+            const breakdown = `${success} successful, ${failed} failed, ${pending} pending, ${retry} retrying`
             return (
               <li className="overview-health-row" key={endpoint.id}>
                 <div className="overview-health-heading">
@@ -250,6 +256,7 @@ function EndpointHealth({ data, counts }: { data: DemoData; counts: ReturnType<t
                   {success > 0 && <span data-tone="success" style={{ flex: success }} />}
                   {failed > 0 && <span data-tone="error" style={{ flex: failed }} />}
                   {pending > 0 && <span data-tone="pending" style={{ flex: pending }} />}
+                  {retry > 0 && <span data-tone="retry" style={{ flex: retry }} />}
                 </div>
               </li>
             )

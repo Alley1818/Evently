@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Check, Clock3, Radio, X } from 'lucide-react'
+import { Check, Clock3, Radio, RotateCcw, X } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import type { ColumnDef } from '@tanstack/react-table'
 import { ApiError } from '@/api/client'
 import { useDemoData, useEvent, useEvents, useLiveDeliveries } from '@/api/queries'
 import { usePreferences } from '@/app/preferences'
-import { JsonViewer, PageHeader, StatePanel, TableSkeleton } from '@/components/shared/ui'
+import { deliveryStatusLabels, JsonViewer, PageHeader, StatePanel, TableSkeleton } from '@/components/shared/ui'
 import { formatId } from '@/lib/format'
 import type { DeliveryStatus, EventRecord } from '@/types'
 import { CopyValue, DetailFields, EmptyRecords, MissingValue, RequestError, getRecordId } from '../RecordDetails'
@@ -15,9 +15,8 @@ import { LiveDeliveryTable } from '../deliveries/LiveDeliveryTable'
 
 type Outcomes = Record<DeliveryStatus, number>
 
-const outcomeLabels: Record<DeliveryStatus, string> = { success: 'Success', failed: 'Failed', pending: 'Pending' }
-const outcomesInOrder: DeliveryStatus[] = ['success', 'failed', 'pending']
-const outcomeIcons = { success: Check, failed: X, pending: Clock3 }
+const outcomesInOrder: DeliveryStatus[] = ['success', 'failed', 'pending', 'retry']
+const outcomeIcons = { success: Check, failed: X, pending: Clock3, retry: RotateCcw }
 
 function OutcomeCounts({ counts }: { counts: Outcomes }) {
   return (
@@ -25,9 +24,9 @@ function OutcomeCounts({ counts }: { counts: Outcomes }) {
       {outcomesInOrder.filter((status) => counts[status] > 0).map((status) => {
         const Icon = outcomeIcons[status]
         return (
-          <span className={`records-outcome records-outcome--${status}`} key={status} title={`${counts[status]} ${outcomeLabels[status].toLowerCase()}`}>
+          <span className={`records-outcome records-outcome--${status}`} key={status} title={`${counts[status]} ${deliveryStatusLabels[status].toLowerCase()}`}>
             <Icon size={13} aria-hidden="true" />
-            {counts[status]} <span className="sr-only">{outcomeLabels[status]}</span>
+            {counts[status]} <span className="sr-only">{deliveryStatusLabels[status]}</span>
           </span>
         )
       })}
@@ -49,7 +48,7 @@ export function EventsPage() {
   const summary = useMemo(() => {
     const countsByEvent = new Map<number, Outcomes>()
     for (const { event_id, status } of deliveryData ?? []) {
-      const counts = countsByEvent.get(event_id) ?? { pending: 0, success: 0, failed: 0 }
+      const counts = countsByEvent.get(event_id) ?? { pending: 0, retry: 0, success: 0, failed: 0 }
       counts[status] += 1
       countsByEvent.set(event_id, counts)
     }
@@ -88,7 +87,7 @@ export function EventsPage() {
       accessorFn: (event) => {
         if (!deliveryDataAvailable) return
         const counts = summary.get(event.id)
-        return counts ? counts.success + counts.failed + counts.pending : 0
+        return counts ? counts.success + counts.failed + counts.pending + counts.retry : 0
       },
       header: 'Deliveries',
       enableSorting: deliveryDataAvailable,

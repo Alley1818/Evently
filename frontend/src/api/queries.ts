@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePreferences } from '@/app/preferences';
 import { addDemoEndpoint, addDemoEvent, getDemoData } from '@/mocks/demo';
-import type { DataMode, EndpointInput, EventInput, EventRecord } from '@/types';
+import type { DataMode, DeliveryRecord, EndpointInput, EventInput, EventRecord } from '@/types';
 import { ApiError, api, type ApiResponse } from './client';
 
 const demoKey = ['demo', 'data'] as const;
 const liveDeliveriesKey = ['live', 'deliveries'] as const;
 const eventsKey = (mode: DataMode) => [mode, 'events'] as const;
+const deliveryPollInterval = 5_000;
+
+function isDeliveryInProgress(delivery: DeliveryRecord) {
+  return delivery.status === 'pending' || delivery.status === 'retry';
+}
 
 export function useDemoData() {
   const { mode } = usePreferences();
@@ -42,6 +47,23 @@ export function useLiveDeliveries() {
     queryKey: liveDeliveriesKey,
     queryFn: async ({ signal }) => (await api.listDeliveries(signal)).data,
     enabled: mode === 'live',
+    staleTime: deliveryPollInterval,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) => state.data?.some(isDeliveryInProgress) ? deliveryPollInterval : false,
+  });
+}
+
+export function useLiveDelivery(id: number) {
+  return useQuery({
+    queryKey: [...liveDeliveriesKey, id],
+    queryFn: async ({ signal }) => (await api.getDelivery(id, signal)).data,
+    staleTime: deliveryPollInterval,
+    refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) => (
+      state.data && isDeliveryInProgress(state.data) && !(state.error instanceof ApiError && state.error.status === 404)
+        ? deliveryPollInterval
+        : false
+    ),
   });
 }
 

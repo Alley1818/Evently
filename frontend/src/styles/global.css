@@ -30,6 +30,7 @@
   --success: #59d4a4;
   --error: #fb8a92;
   --pending: #e9b969;
+  --retry: #8bbcf5;
   --code-string: #9bd7b5;
   --code-number: #e6ba7d;
   --mono: "SFMono-Regular", Consolas, "Liberation Mono", ui-monospace, monospace;
@@ -62,6 +63,7 @@
   --success: #177954;
   --error: #ad3445;
   --pending: #875c10;
+  --retry: #245e9b;
   --code-string: #147152;
   --code-number: #865116;
 }
@@ -346,6 +348,7 @@ a { color: inherit; text-decoration: none; }
 .status-success { color: var(--success); }
 .status-failed { color: var(--error); }
 .status-pending { color: var(--pending); }
+.status-retry { color: var(--retry); }
 
 .json-viewer { overflow: hidden; }
 .json-viewer-heading {

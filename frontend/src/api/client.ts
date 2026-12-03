@@ -1,4 +1,4 @@
-import type { DeliveryRecord, EndpointInput, EndpointRecord, EventInput, EventRecord } from '@/types';
+import type { DeliveryAttemptResult, DeliveryDetails, DeliveryRecord, EndpointInput, EndpointRecord, EventInput, EventRecord } from '@/types';
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 export const apiDocsUrl = `${baseUrl}/docs`;
@@ -53,10 +53,24 @@ function isEndpoint(value: unknown): value is EndpointRecord {
 function isDeliverySummary(value: unknown): value is DeliveryRecord {
   if (!isRecord(value)) return false;
   const { status, event_id, endpoint_id, updated_at } = value;
-  return (status === 'pending' || status === 'success' || status === 'failed')
+  return (status === 'pending' || status === 'success' || status === 'failed' || status === 'retry')
     && Number.isSafeInteger(event_id)
     && Number.isSafeInteger(endpoint_id)
     && typeof updated_at === 'string';
+}
+
+function isDeliveryAttempt(value: unknown): value is DeliveryAttemptResult {
+  if (!isObject(value)) return false;
+  const { attempt_number, response_status, error_message } = value;
+  return Number.isSafeInteger(attempt_number)
+    && (response_status === null || Number.isSafeInteger(response_status))
+    && (error_message === null || typeof error_message === 'string');
+}
+
+function isDeliveryDetails(value: unknown): value is DeliveryDetails {
+  if (!isObject(value) || !isDeliverySummary(value)) return false;
+  const { attempts } = value;
+  return Array.isArray(attempts) && attempts.every(isDeliveryAttempt);
 }
 
 function errorMessage(data: unknown, status: number) {
@@ -124,6 +138,7 @@ export const api = {
     (value): value is DeliveryRecord[] => Array.isArray(value) && value.every(isDeliverySummary),
     { signal },
   ),
+  getDelivery: (id: number, signal?: AbortSignal) => request(`/deliveries/${id}`, isDeliveryDetails, { signal }),
   createEvent: (input: EventInput) => request('/events', isEvent, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

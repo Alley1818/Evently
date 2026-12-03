@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronDown, History, RotateCcw, Send, X } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
-import { useDemoData, useEvents, useLiveDeliveries } from '@/api/queries'
+import { ApiError } from '@/api/client'
+import { useDemoData, useEvents, useLiveDeliveries, useLiveDelivery } from '@/api/queries'
 import { usePreferences } from '@/app/preferences'
-import { Button, CopyButton, JsonViewer, PageHeader, Select, StatePanel, StatusBadge, TableSkeleton } from '@/components/shared/ui'
+import { Button, CopyButton, JsonViewer, PageHeader, Select, StatePanel, StatusBadge, TableSkeleton, deliveryStatusLabels } from '@/components/shared/ui'
 import { formatId } from '@/lib/format'
-import type { DeliveryAttempt, DeliveryStatus } from '@/types'
+import type { DeliveryAttempt, DeliveryAttemptResult, DeliveryStatus } from '@/types'
 import { CopyValue, DetailFields, EmptyRecords, MissingValue, RequestError, getRecordId } from '../RecordDetails'
 import { ClearFilters, TimeFilter, inTimePeriod, type TimePeriod } from '../RecordsTable'
 import { DeliveryTable, getDeliveryRows } from './DeliveryTable'
@@ -25,9 +26,7 @@ function StatusFilter({ value, onChange }: { value: DeliveryFilters['status']; o
   return (
     <Select className="records-select" aria-label="Delivery status" value={value} onChange={(event) => onChange(event.target.value as DeliveryFilters['status'])}>
       <option value="">All statuses</option>
-      <option value="success">Success</option>
-      <option value="failed">Failed</option>
-      <option value="pending">Pending</option>
+      {Object.entries(deliveryStatusLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
     </Select>
   )
 }
@@ -90,7 +89,7 @@ function DemoDeliveries() {
 function EmptyDeliveries({ filtering }: { filtering: boolean }) {
   return filtering
     ? <EmptyRecords title="No matching deliveries" description="Adjust the current filters." />
-    : <EmptyRecords title="No deliveries yet" description="Deliveries appear when Evently sends events to endpoints." />
+    : <EmptyRecords title="No deliveries yet" description="Deliveries are queued for registered endpoints when an event is published." />
 }
 
 function LiveDeliveries() {
@@ -158,13 +157,24 @@ export function DeliveriesPage() {
 
   return (
     <div className="records-page">
-      <PageHeader title="Deliveries" description={mode === 'demo' ? 'Trace webhook requests and inspect their HTTP responses.' : 'Inspect delivery records returned by the Evently API.'} />
+      <PageHeader title="Deliveries" description="Track webhook deliveries and inspect their attempts." />
       {mode === 'live' ? <LiveDeliveries /> : <DemoDeliveries />}
     </div>
   )
 }
 
-function AttemptTimeline({ attempts }: { attempts: DeliveryAttempt[] }) {
+type TimelineAttempt = DeliveryAttemptResult & Partial<Pick<DeliveryAttempt, 'created_at' | 'response_body'>>
+
+function AttemptHistory({ attempts }: { attempts: TimelineAttempt[] }) {
+  return (
+    <section className="records-detail-section" aria-labelledby="delivery-attempts">
+      <h2 id="delivery-attempts">Attempt history <span className="records-section-count">{attempts.length}</span></h2>
+      <AttemptTimeline attempts={attempts} />
+    </section>
+  )
+}
+
+function AttemptTimeline({ attempts }: { attempts: TimelineAttempt[] }) {
   const { formatDate } = usePreferences()
   const ordered = [...attempts].sort((left, right) => right.attempt_number - left.attempt_number)
 
@@ -177,35 +187,45 @@ function AttemptTimeline({ attempts }: { attempts: DeliveryAttempt[] }) {
       {ordered.map((attempt, index) => {
         const code = attempt.response_status
         const successful = !attempt.error_message && code !== null && code >= 200 && code < 300
+        const body = attempt.response_body
+        const summary = (
+          <>
+            <span className="records-attempt-title">Attempt {attempt.attempt_number}</span>
+            <StatusBadge status={successful ? 'success' : 'failed'} />
+            <code>{code ?? 'No response'}</code>
+            {attempt.created_at && <time className="records-date" dateTime={attempt.created_at}>{formatDate(attempt.created_at)}</time>}
+          </>
+        )
         return (
-          <li key={attempt.id} className={`records-attempt records-attempt--${successful ? 'success' : 'failed'}`}>
+          <li key={attempt.attempt_number} className={`records-attempt records-attempt--${successful ? 'success' : 'failed'}`}>
             <span className="records-attempt-marker" aria-hidden="true">{successful ? <Check size={13} /> : <X size={13} />}</span>
-            <details className="records-attempt-card" open={index === 0}>
-              <summary>
-                <span className="records-attempt-title">Attempt {attempt.attempt_number}</span>
-                <StatusBadge status={successful ? 'success' : 'failed'} />
-                <code>{code ?? 'No response'}</code>
-                <time className="records-date" dateTime={attempt.created_at}>{formatDate(attempt.created_at)}</time>
-                <ChevronDown className="records-attempt-chevron" size={16} aria-hidden="true" />
-              </summary>
-              <div className="records-attempt-content">
-                {attempt.error_message && (
-                  <div>
-                    <div className="records-output-label">Error message</div>
-                    <pre className="records-attempt-error">{attempt.error_message}</pre>
-                  </div>
-                )}
-                <div>
-                  <div className="records-output-label">
-                    Response body
-                    {attempt.response_body !== null && <CopyButton label="Copy response body" value={attempt.response_body} />}
-                  </div>
-                  {attempt.response_body
-                    ? <pre className="records-response" tabIndex={0} aria-label="Response body">{attempt.response_body}</pre>
-                    : <p className="records-output-empty">{attempt.response_body === '' ? 'Empty response body' : 'No response body recorded'}</p>}
+            {attempt.error_message || body !== undefined ? (
+              <details className="records-attempt-card" open={index === 0}>
+                <summary>
+                  {summary}
+                  <ChevronDown className="records-attempt-chevron" size={16} aria-hidden="true" />
+                </summary>
+                <div className="records-attempt-content">
+                  {attempt.error_message && (
+                    <div>
+                      <div className="records-output-label">Error message</div>
+                      <pre className="records-attempt-error">{attempt.error_message}</pre>
+                    </div>
+                  )}
+                  {body !== undefined && (
+                    <div>
+                      <div className="records-output-label">
+                        Response body
+                        {body !== null && <CopyButton label="Copy response body" value={body} />}
+                      </div>
+                      {body
+                        ? <pre className="records-response" tabIndex={0} aria-label="Response body">{body}</pre>
+                        : <p className="records-output-empty">{body === '' ? 'Empty response body' : 'No response body recorded'}</p>}
+                    </div>
+                  )}
                 </div>
-              </div>
-            </details>
+              </details>
+            ) : <div className="records-attempt-card records-attempt-overview">{summary}</div>}
           </li>
         )
       })}
@@ -215,15 +235,16 @@ function AttemptTimeline({ attempts }: { attempts: DeliveryAttempt[] }) {
 
 function LiveDeliveryDetails({ id }: { id: number }) {
   const { formatDate } = usePreferences()
-  const deliveries = useLiveDeliveries()
-  const record = deliveries.data?.find((delivery) => delivery.id === id)
+  const delivery = useLiveDelivery(id)
+  const record = delivery.data
+  const missing = delivery.error instanceof ApiError && delivery.error.status === 404
 
   return (
     <div className="records-page">
       <PageHeader title={record ? `Delivery ${record.id}` : 'Delivery details'} />
-      {deliveries.isLoading ? <TableSkeleton columns={3} rows={3} />
-        : deliveries.isError ? <RequestError error={deliveries.error} onRetry={() => void deliveries.refetch()} />
-        : !record ? <StatePanel title="Delivery not found" description="No delivery with this ID was returned by the API." icon={<Send size={19} />} />
+      {delivery.isLoading ? <TableSkeleton columns={3} rows={3} />
+        : delivery.isError && !missing ? <RequestError error={delivery.error} onRetry={() => void delivery.refetch()} />
+        : missing || !record ? <StatePanel title="Delivery not found" description="No delivery with this ID was returned by the API." icon={<Send size={19} />} />
         : <>
           <DetailFields fields={[
             { label: 'Delivery ID', value: <CopyValue value={String(record.id)} label="Copy delivery ID" /> },
@@ -235,11 +256,7 @@ function LiveDeliveryDetails({ id }: { id: number }) {
             { label: 'Created at', value: <time dateTime={record.created_at}>{formatDate(record.created_at)}</time> },
             { label: 'Updated at', value: <time dateTime={record.updated_at}>{formatDate(record.updated_at)}</time> },
           ]} />
-          <StatePanel
-            title="Attempt history unavailable"
-            description="The Live API currently provides delivery summaries. Request payloads and HTTP responses are available in Demo mode."
-            icon={<History size={19} />}
-          />
+          <AttemptHistory attempts={record.attempts} />
         </>}
     </div>
   )
@@ -270,10 +287,7 @@ function DemoDeliveryDetails({ id }: { id: number }) {
             { label: 'Updated at', value: <time dateTime={row.delivery.updated_at}>{formatDate(row.delivery.updated_at)}</time> },
             { label: 'Destination URL', value: row.endpoint ? <CopyValue value={row.endpoint.url} label="Copy destination URL" /> : <MissingValue /> },
           ]} />
-          <section className="records-detail-section" aria-labelledby="delivery-attempts">
-            <h2 id="delivery-attempts">Attempt history <span className="records-section-count">{row.attempts.length}</span></h2>
-            <AttemptTimeline attempts={row.attempts} />
-          </section>
+          <AttemptHistory attempts={row.attempts} />
           {row.event && <JsonViewer title="Original payload" value={{ event_type: row.event.event_type, data: row.event.data }} />}
         </>}
     </div>
