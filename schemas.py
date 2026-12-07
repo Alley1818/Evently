@@ -50,3 +50,17 @@ class DeliveryAttemptResponse(BaseModel):
 
 class DeliveryDetailResponse(DeliveryResponse):
     attempts: list[DeliveryAttemptResponse]
+
+class SubscriptionCreate(BaseModel):
+    event_type: str
+
+
+class SubscriptionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    endpoint_id: int
+    event_type: str
+    created_at: datetime
+
+class EndpointUpdate(BaseModel):
+    is_active: bool

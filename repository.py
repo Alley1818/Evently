@@ -2,7 +2,7 @@ from sqlalchemy import func
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from models import Endpoint, Event, Delivery, DeliveryStatus
-
+from models import Subscription
 
 class Repository:
     @staticmethod
@@ -68,7 +68,9 @@ class Repository:
 
     @staticmethod
     def get_delivery_by_id(db: Session, delivery_id: int):
-        delivery = select(Delivery).where(Delivery.id == delivery_id)
+        delivery = (select(Delivery)
+                    .where(Delivery.id == delivery_id)
+        )
         result = db.scalars(delivery).one_or_none()
         return result
 
@@ -85,3 +87,41 @@ class Repository:
         )
 
         return db.scalars(statement).one_or_none()
+
+    @staticmethod
+    def create_subscription(
+            endpoint_id: int,
+            event_type: str,
+            db: Session
+    ):
+        subscription = Subscription(
+            endpoint_id=endpoint_id,
+            event_type=event_type
+        )
+
+        db.add(subscription)
+        db.flush()
+
+        return subscription
+
+    @staticmethod
+    def get_subscriptions(endpoint_id: int, db: Session):
+        statement = (
+            select(Subscription)
+            .where(Subscription.endpoint_id == endpoint_id)
+            .order_by(Subscription.id)
+        )
+
+        return db.scalars(statement).all()
+
+    @staticmethod
+    def get_subscription_by_id(subscription_id: int, db: Session):
+        statement = select(Subscription).where(
+            Subscription.id == subscription_id
+        )
+
+        return db.scalars(statement).one_or_none()
+
+    @staticmethod
+    def delete_subscription(subscription: Subscription, db: Session):
+        db.delete(subscription)

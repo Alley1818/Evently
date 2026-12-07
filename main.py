@@ -1,10 +1,15 @@
 from typing import List
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from db import get_db
 from repository import Repository
-from schemas import EventCreate, EventResponse, EndpointResponse, DeliveryResponse, DeliveryDetailResponse
+from schemas import (
+    EventCreate, EventResponse, EndpointResponse,
+    DeliveryResponse, DeliveryDetailResponse, EndpointUpdate,
+    SubscriptionCreate, SubscriptionResponse,
+)
 from services.event_service import publish_event
 
 
@@ -61,3 +66,118 @@ def get_delivery_by_id(delivery_id:int, db: Session = Depends(get_db)):
     if delivery is None:
         raise HTTPException(status_code=404, detail="Delivery not found")
     return delivery
+
+@app.post("/endpoints/{endpoint_id}/subscriptions", response_model=SubscriptionResponse, status_code=201)
+def create_subscription(
+    endpoint_id: int,
+    subscription: SubscriptionCreate,
+    db: Session = Depends(get_db)
+):
+    endpoint = Repository.get_endpoint_by_id(
+        endpoint_id=endpoint_id,
+        db=db
+    )
+
+    if endpoint is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint not found"
+        )
+
+    try:
+        result = Repository.create_subscription(
+            endpoint_id=endpoint_id,
+            event_type=subscription.event_type,
+            db=db
+        )
+        db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        if exc.orig.diag.constraint_name == "uq_event_type_endpoint_id":
+            raise HTTPException(
+                status_code=409,
+                detail="Subscription already exists"
+            ) from exc
+
+        raise
+
+    db.refresh(result)
+    return result
+
+
+@app.get("/endpoints/{endpoint_id}/subscriptions", response_model=list[SubscriptionResponse])
+def get_subscriptions(
+    endpoint_id: int,
+    db: Session = Depends(get_db)
+):
+    endpoint = Repository.get_endpoint_by_id(
+        endpoint_id=endpoint_id,
+        db=db
+    )
+
+    if endpoint is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint not found"
+        )
+
+    return Repository.get_subscriptions(
+        endpoint_id=endpoint_id,
+        db=db
+    )
+
+
+@app.delete(
+    "/subscriptions/{subscription_id}", status_code=204)
+def delete_subscription(
+    subscription_id: int,
+    db: Session = Depends(get_db)
+):
+    subscription = Repository.get_subscription_by_id(
+        subscription_id=subscription_id,
+        db=db
+    )
+
+    if subscription is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Subscription not found"
+        )
+
+    Repository.delete_subscription(
+        subscription=subscription,
+        db=db
+    )
+
+    db.commit()
+    return Response(status_code=204)
+
+
+@app.patch("/endpoints/{endpoint_id}")
+def update_endpoint(
+    endpoint_id: int,
+    data: EndpointUpdate,
+    db: Session = Depends(get_db)
+):
+    endpoint = Repository.get_endpoint_by_id(
+        endpoint_id=endpoint_id,
+        db=db
+    )
+
+    if endpoint is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Endpoint not found"
+        )
+
+    endpoint.is_active = data.is_active
+
+    db.commit()
+    db.refresh(endpoint)
+
+    return {
+        "id": endpoint.id,
+        "is_active": endpoint.is_active
+    }

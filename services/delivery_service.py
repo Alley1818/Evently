@@ -14,6 +14,7 @@ from models import (
 )
 
 from services.http_service import send_event
+from models import Subscription
 
 
 base_seconds = 10
@@ -76,7 +77,15 @@ def process_delivery(
 
 
 def create_deliveries(db: Session, event: Event):
-    statement = select(Endpoint)
+    statement = (
+        select(Endpoint)
+        .join(Subscription)
+        .where(
+            Subscription.event_type == event.event_type,
+            Endpoint.is_active.is_(True)
+        )
+    )
+
     endpoints = db.scalars(statement).all()
 
     deliveries = []
@@ -92,16 +101,4 @@ def create_deliveries(db: Session, event: Event):
         deliveries.append(delivery)
 
     return deliveries
-
-def dispatch_event(db: Session, event: Event):
-    deliveries = create_deliveries(db, event)
-    db.commit()
-    for delivery in deliveries:
-        endpoint = db.get(Endpoint, delivery.endpoint_id)
-        process_delivery(
-            db=db,
-            delivery=delivery,
-            event=event,
-            endpoint=endpoint
-        )
         
