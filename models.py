@@ -43,10 +43,11 @@ class Event(Base):
 
 
 class DeliveryStatus(str, Enum):
-    pending = "pending"
     success = "success"
-    failed = "failed"
+    processing = "processing"
+    pending = "pending"
     retry = "retry"
+    failed = "failed"
 
 
 class Delivery(Base):
@@ -87,6 +88,15 @@ class Delivery(Base):
         server_default=func.now(),
         nullable=True
     )
+    locked_by: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+
 
 class DeliveryAttempt(Base):
     __tablename__ = "delivery_attempts"

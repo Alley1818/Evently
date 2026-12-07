@@ -1,8 +1,11 @@
+
 from sqlalchemy import select
 from sqlalchemy import func
 import httpx
 import random
 from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from models import (
@@ -21,57 +24,58 @@ base_seconds = 10
 max_seconds = 3600
 
 
-def process_delivery(
-    db: Session,
-    delivery: Delivery,
-    event: Event,
-    endpoint: Endpoint
-):
-    attempt = DeliveryAttempt(
-        delivery_id=delivery.id,
-        attempt_number=len(delivery.attempts) + 1
+async def process_delivery(db: AsyncSession, delivery: Delivery, event: Event, endpoint: Endpoint, client: httpx.AsyncClient) -> DeliveryAttempt | None:
+    stmt = select(func.coalesce(func.max(DeliveryAttempt.attempt_number), 0)).where(
+        DeliveryAttempt.delivery_id == delivery.id
     )
-    delay = min(base_seconds * (2 ** delivery.attempt_number), max_seconds)
-    jitter = random.uniform(0, delay * 0.1)
 
-    if attempt.attempt_number > delivery.max_attempts:
-        response = httpx.Response(
-            status_code=403,
-            text="Максимальное количество попыток исчерпано. Больше попыток не будет.",
-        )
-        err = httpx.HTTPStatusError(
-            message=f"Max attempts ({delivery.max_attempts}) exceeded",
-            response=response,
-        )
+    last_attempt = await db.scalar(stmt)
+    attempt_number = last_attempt + 1
+
+    if attempt_number > delivery.max_attempts:
+        delivery.status = DeliveryStatus.failed
+        delivery.next_attempt_at = None
+        await db.commit()
+        return None
+
+    attempt = DeliveryAttempt(delivery_id=delivery.id, attempt_number=attempt_number)
+    is_retryable = None
+
+    try:
+        response = await send_event(event, endpoint, client)
 
         attempt.response_status = response.status_code
         attempt.response_body = response.text
+
+        delivery.status = DeliveryStatus.success
+        delivery.next_attempt_at = None
+
+    except httpx.HTTPStatusError as err:
+        attempt.response_status = err.response.status_code
+        attempt.response_body = err.response.text
         attempt.error_message = str(err)
 
-        delivery.status = DeliveryStatus.failed
-    else:
-        try:
-            response = send_event(event, endpoint)
+        status_code = err.response.status_code
+        is_retryable = status_code in (408, 429) or 500 <= status_code < 600
 
-            attempt.response_status = response.status_code
-            attempt.response_body = response.text
+    except httpx.RequestError as err:
+        attempt.error_message = str(err)
+        is_retryable = isinstance(err, (httpx.TimeoutException, httpx.NetworkError))
 
-            delivery.status = DeliveryStatus.success
+    if is_retryable is not None:
+        if is_retryable and attempt_number < delivery.max_attempts:
+            delay = min(base_seconds * (2 ** (attempt_number - 1)), max_seconds)
+            jitter = random.uniform(0, delay * 0.1)
+            delay = min(delay + jitter, max_seconds)
 
-        except httpx.HTTPStatusError as err:
-            attempt.response_status = err.response.status_code
-            attempt.response_body = err.response.text
-            attempt.error_message = str(err)
-            delivery.status = Delivery.next_attempt_at(func.now() + timedelta(seconds=delay + jitter))
             delivery.status = DeliveryStatus.retry
-
-        except httpx.RequestError as err:
-            attempt.error_message = str(err)
-
+            delivery.next_attempt_at = datetime.now(timezone.utc) + timedelta(seconds=delay)
+        else:
             delivery.status = DeliveryStatus.failed
+            delivery.next_attempt_at = None
 
     db.add(attempt)
-    db.commit()
+    await db.commit()
 
     return attempt
 

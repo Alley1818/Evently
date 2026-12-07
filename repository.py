@@ -1,8 +1,10 @@
-from sqlalchemy import func
-from sqlalchemy import select
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from models import Endpoint, Event, Delivery, DeliveryStatus
 from models import Subscription
+from datetime import datetime, timedelta, timezone
+
 
 class Repository:
     @staticmethod
@@ -79,9 +81,13 @@ class Repository:
     def get_pending_delivery(db: Session):
         statement = (
             select(Delivery)
-            .where(Delivery.status == DeliveryStatus.pending or
-                   Delivery.status == DeliveryStatus.retry,
-                   Delivery.next_attempt_at < func.now())
+            .where(
+                Delivery.status.in_([
+                    DeliveryStatus.pending,
+                    DeliveryStatus.retry
+                ]),
+                Delivery.next_attempt_at <= func.now()
+            )
             .order_by(Delivery.next_attempt_at.asc(), Delivery.id.asc())
             .limit(1)
         )
@@ -125,3 +131,36 @@ class Repository:
     @staticmethod
     def delete_subscription(subscription: Subscription, db: Session):
         db.delete(subscription)
+
+
+class AsyncRepository:
+    @staticmethod
+    async def claim_delivery(
+        db: AsyncSession,
+        worker_id: str
+    ):
+        stmt = (
+            select(Delivery)
+            .where(
+                Delivery.status.in_([
+                    DeliveryStatus.pending,
+                    DeliveryStatus.retry
+                ]),
+                Delivery.next_attempt_at <= func.now()
+            )
+            .order_by(Delivery.next_attempt_at.asc(), Delivery.id.asc())
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        result = await db.scalars(stmt)
+        delivery = result.one_or_none()
+
+        if delivery is None:
+            return None
+
+        delivery.status = DeliveryStatus.processing
+        delivery.locked_by = worker_id
+        delivery.locked_until = (datetime.now(timezone.utc) + timedelta(seconds=30))
+        await db.flush()
+
+        return delivery
